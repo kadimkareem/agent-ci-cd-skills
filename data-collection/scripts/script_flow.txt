@@ -1,0 +1,5 @@
+1- get the datasets
+2- loop through all the dataset 
+3- check each file in the dataset :
+    if the file contains one or more gha ci/c indicators in it's [path,description, body]
+    gha ci/cd indicators are [gha terms, workflow code, gha command, workflow path]

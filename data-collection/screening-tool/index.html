@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Skill screening</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/github-markdown-css@5/github-markdown-light.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11/styles/github.min.css">
+<script src="https://cdn.jsdelivr.net/npm/marked@15/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/js-yaml@4/dist/js-yaml.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11/highlight.min.js"></script>
+<style>
+  body { margin: 0; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; background: #f6f8fa; color: #1f2328; }
+  header { position: sticky; top: 0; z-index: 10; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; padding: 10px 24px; background: #fff; border-bottom: 1px solid #d0d7de; }
+  header h1 { font-size: 16px; margin: 0; }
+  .tabs { display: flex; gap: 4px; }
+  .tabs a { padding: 5px 14px; border: 1px solid #d0d7de; border-radius: 6px; color: #1f2328; text-decoration: none; font-weight: 600; }
+  .tabs a.active { background: #1f2328; border-color: #1f2328; color: #fff; }
+  header .filters button { border: 1px solid #d0d7de; background: #f6f8fa; border-radius: 6px; padding: 3px 10px; cursor: pointer; }
+  header .filters button.active { background: #0969da; color: #fff; border-color: #0969da; }
+  #progress { font-weight: 600; }
+  main { max-width: 1500px; margin: 0 auto; padding: 16px 24px 80px; }
+  .card { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; margin-bottom: 20px; padding: 16px; }
+  .card.done { border-left: 6px solid #1a7f37; }
+  .card.done.excluded { border-left-color: #cf222e; }
+  .meta { grid-column: 1 / -1; display: flex; gap: 12px; flex-wrap: wrap; align-items: baseline; }
+  .meta .order { font-size: 18px; font-weight: 700; }
+  .badge { font-size: 12px; padding: 1px 8px; border-radius: 10px; background: #ddf4ff; color: #0969da; }
+  .badge.pilot { background: #fff8c5; color: #9a6700; }
+  .badge.warn { background: #ffebe9; color: #cf222e; }
+  .markdown-body { max-height: 75vh; overflow: auto; resize: vertical; border: 1px solid #d0d7de; border-radius: 6px; padding: 16px 24px; }
+  .panel { position: sticky; top: 64px; align-self: start; display: flex; flex-direction: column; gap: 8px; }
+  .panel label.option { display: flex; gap: 8px; align-items: flex-start; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
+  .panel label.option:hover { background: #f6f8fa; }
+  .panel label.option.include { font-weight: 600; color: #1a7f37; }
+  .decision { display: flex; gap: 8px; }
+  .decision button { flex: 1; padding: 8px; font: inherit; font-weight: 600; border: 2px solid #d0d7de; border-radius: 6px; background: #fff; cursor: pointer; }
+  .decision .btn-include.active { background: #1a7f37; border-color: #1a7f37; color: #fff; }
+  .decision .btn-exclude.active { background: #cf222e; border-color: #cf222e; color: #fff; }
+  .rationale-text { background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 6px 8px; }
+  .panel textarea { width: 100%; box-sizing: border-box; min-height: 60px; font: inherit; border: 1px solid #d0d7de; border-radius: 6px; padding: 6px; }
+  .panel .row { display: flex; justify-content: space-between; align-items: center; }
+  .status { font-size: 12px; color: #57606a; }
+  .status.error { color: #cf222e; font-weight: 600; }
+  .hidden { display: none; }
+  /* Search terms on the validation tab: green when the pattern matched this file */
+  .term { font-size: 12px; padding: 4px 6px; border-radius: 6px; color: #57606a; word-break: break-all; }
+  .term.hit { background: #dafbe1; color: #1a7f37; }
+  @media (max-width: 1000px) { .card { grid-template-columns: 1fr; } .panel { position: static; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Skill screening</h1>
+  <nav class="tabs">
+    <a href="?set=sample" data-set="sample">Screening sample</a>
+    <a href="?set=validation" data-set="validation">Search validation</a>
+    <a href="?set=taxonomy" data-set="taxonomy">RQ1 taxonomy</a>
+    <a href="?set=rq2" data-set="rq2">RQ2 diagnosis</a>
+    <a href="?set=rq3" data-set="rq3">RQ3 verification</a>
+    <a href="?set=rq3sup" data-set="rq3sup">RQ3 supplement screening</a>
+  </nav>
+  <span id="progress">Loading…</span>
+  <span class="filters">
+    <button data-filter="all" class="active">All</button>
+    <button data-filter="todo">Not screened</button>
+    <button data-filter="include">Included</button>
+    <button data-filter="exclude">Excluded</button>
+  </span>
+  <label>Go to #<input id="goto" type="number" min="1" style="width:60px"></label>
+</header>
+<main id="list">
+  <!-- RQ2 as worded in the exam, shown only on the RQ2 tab -->
+  <section id="rq2-question" class="hidden" style="background:#fff; border:1px solid #d0d7de; border-radius:8px; margin-bottom:20px; padding:16px;">
+    <b>RQ2. What evidence do these skills instruct agents to use when diagnosing a failed CI/CD run?</b>
+    <p>Among skills that prescribe diagnosis, identify the evidence requested and how the agent should use it. For example, distinguish a generic direction to inspect logs from an instruction to compare the first failing step with the last successful run. Relate the observed guidance to selected failure categories in Zheng et al. [7].</p>
+  </section>
+  <!-- RQ3 as worded in the exam, shown only on the RQ3 tab -->
+  <section id="rq3-question" class="hidden" style="background:#fff; border:1px solid #d0d7de; border-radius:8px; margin-bottom:20px; padding:16px;">
+    <b>RQ3. How do these skills instruct agents to verify that a GitHub Actions workflow change achieves its intended CI/CD behavior?</b>
+    <p>Among skills that prescribe workflow changes, identify the checks and criteria for success. For example, after an agent edits a trigger or job condition, does the skill require checking that the intended event starts the workflow and that the expected jobs actually run? Record when verification is unspecified.</p>
+  </section>
+</main>
+
+<script>
+// Screening criteria from the exam guidelines (Section III-D of the paper)
+// I1: the CI/CD tasks a quotable instruction can assign (the rationale lists the ones ticked)
+const TASKS = ["build", "test", "packaging", "release", "deployment", "failed-run diagnosis", "workflow configuration"];
+// E1-E6: the exclusion reasons, written as the rationale saved in the CSV
+const EXCLUDE = {
+  E1: "mentions GitHub Actions only incidentally (e.g., in a list of folders)",
+  E2: "gives only generic CI advice (e.g., “ensure CI passes”)",
+  E3: "uses workflows only for non-CI/CD activities (issue management, labeling, stale issues, notifications)",
+  E4: "addresses another CI platform (e.g., GitLab CI, Jenkins)",
+  E5: "describes GitHub Actions as reference material without assigning a task",
+  E6: "is a lightly edited copy of a skill already included",
+};
+
+// Step 0: build the rationale from the decision, so it is written the same way for every skill
+function rationale(skill, tasks) {
+  if (skill.screening_decision === "include")
+    return "Included (I1): assigns concrete GitHub Actions tasks: " + (tasks.length ? tasks.join(", ") : "(tick at least one task)");
+  if (skill.screening_decision === "exclude" && EXCLUDE[skill.screening_criterion])
+    return `Excluded (${skill.screening_criterion}): ${EXCLUDE[skill.screening_criterion]}`;
+  return skill.screening_decision === "exclude" ? "Excluded: (choose a reason)" : "";
+}
+let skills = [];
+let filter = "all";
+// The open tab from the URL: "sample" (screening.csv) or "validation" (search-queries-validation-sample.csv)
+const SET = new URLSearchParams(location.search).get("set") || "sample";
+// RQ2: the RQ1 labels of each skill (original, refined, main category), editable on the RQ2 tab
+const LABEL_FIELDS = ["labels", "refined_label", "taxonomy", "screening_quote"];
+// RQ2: the columns coded for each diagnosis skill
+const RQ2_FIELDS = ["evidence", "how_to_use_the_evidence", "delegated_files", "instruction_level", "relation_to_zheng_failure_category"];
+// RQ3: the columns coded for each skill that prescribes a workflow change
+const RQ3_FIELDS = ["workflow_change", "verification", "success_criterion"];
+// Zheng et al. (TOSEM 2026), Figs. 3 and 4: the GitHub Actions workflow failure categories, titles as in the paper
+const ZHENG = [
+  ["Project-related: Compilation Failures", [
+    "P1: Project compilation fails due to issues in the source code",
+    "P2: Project compilation fails due to project configuration mistakes/issues",
+    "P3: Project compilation fails due to unresolved dependencies",
+    "P4: Project compilation fails due to dependency conflicts"]],
+  ["Project-related: Quality Issues", [
+    "P5: Source code fails predefined quality checks",
+    "P6: The project contains potential vulnerabilities",
+    "P7: Performance degradation is detected"]],
+  ["Project-related: Testing Failures", [
+    "P8: Software tests fail"]],
+  ["Workflow-related: Environment/Configuration Issues", [
+    "W1: Workflow builds fail due to resource limitations",
+    "W2: Workflow executions fail due to workflow configuration issues or incorrect instructions",
+    "W3: Workflow executions fail due to network connection issues",
+    "W4: Workflow environment setups fail due to dependency issues",
+    "W5: Accesses to third-party services fail due to permission issues"]],
+  ["Workflow-related: GitHub Issues", [
+    "W6: The required actions cannot be resolved",
+    "W7: The GitHub API rate limit is exceeded in GHA workflows",
+    "W8: Workflows fail due to version control management issues"]],
+];
+let FILE = "";
+
+// Step 1: escape text placed inside HTML
+const escapeHtml = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// Step 2: render a SKILL.md like GitHub: front matter as a table, then the markdown body, sanitized
+function renderMarkdown(text, skill) {
+  let table = "";
+  const fm = text.match(/^---\s*\n([\s\S]*?)\n---\s*(\n|$)/);
+  if (fm) {
+    try {
+      const meta = jsyaml.load(fm[1]) || {};
+      const cell = v => escapeHtml(typeof v === "object" ? JSON.stringify(v) : v);
+      table = "<table><thead><tr>" + Object.keys(meta).map(k => `<th>${escapeHtml(k)}</th>`).join("") + "</tr></thead>"
+            + "<tbody><tr>" + Object.values(meta).map(v => `<td>${cell(v)}</td>`).join("") + "</tr></tbody></table>";
+    } catch { table = `<pre><code>${escapeHtml(fm[1])}</code></pre>`; }
+    text = text.slice(fm[0].length);
+  }
+  const box = document.createElement("div");
+  box.innerHTML = DOMPurify.sanitize(table + marked.parse(text, { gfm: true }));
+  // Relative links and images point to the skill's folder on GitHub, as they do on github.com
+  const dir = skill.path.split("/").slice(0, -1).join("/") + "/";
+  const blob = `https://github.com/${skill.repo_full_name}/blob/HEAD/${dir}`;
+  const raw = `https://raw.githubusercontent.com/${skill.repo_full_name}/HEAD/${dir}`;
+  const relative = v => v && !/^([a-z]+:|#|\/\/)/i.test(v);
+  box.querySelectorAll("a[href]").forEach(a => {
+    if (relative(a.getAttribute("href"))) a.href = new URL(a.getAttribute("href"), blob).href;
+    a.target = "_blank"; a.rel = "noopener";
+  });
+  box.querySelectorAll("img[src]").forEach(img => { if (relative(img.getAttribute("src"))) img.src = new URL(img.getAttribute("src"), raw).href; });
+  box.querySelectorAll("pre code").forEach(code => hljs.highlightElement(code));
+  return box;
+}
+
+// Step 3: save one skill's screening fields to the open tab's CSV file through the local server
+async function save(skill, card) {
+  const status = card.querySelector(".status");
+  status.className = "status"; status.textContent = "Saving…";
+  // The validation tab saves only the yes / no answer; the row is found by its position (card.dataset.i)
+  const fields = SET === "taxonomy" ? { labels: skill.labels } :
+                 SET === "rq2" ? Object.fromEntries([...LABEL_FIELDS, ...RQ2_FIELDS].map(f => [f, skill[f]])) :
+                 SET === "rq3" ? Object.fromEntries([...LABEL_FIELDS, ...RQ3_FIELDS].map(f => [f, skill[f]])) :
+                 SET === "validation" ? { relevant: skill.relevant, notes: skill.notes } :
+                 { screening_decision: skill.screening_decision, screening_criterion: skill.screening_criterion,
+                   screening_rationale: skill.screening_rationale, screening_notes: skill.screening_notes, screening_quote: skill.screening_quote };
+  try {
+    const r = await fetch("/api/save", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ set: SET, i: Number(card.dataset.i), ...fields }) });
+    if (!r.ok) throw new Error(r.status);
+    status.textContent = `Saved to ${FILE} ✓`;
+  } catch {
+    status.className = "status error"; status.textContent = "NOT saved: is server.py running?";
+  }
+  update(card, skill);
+}
+
+// Step 4: colour the card, refresh the progress counter, and apply the filter
+function update(card, skill) {
+  // Taxonomy tab: green when the skill has labels, and count the labelled skills
+  if (SET === "taxonomy") {
+    card.classList.toggle("done", !!skill.labels);
+    document.getElementById("progress").textContent = `${skills.filter(s => s.labels).length} / ${skills.length} labelled`;
+    return;
+  }
+  // RQ2 tab: green when all four fields are filled, and count the coded skills
+  if (SET === "rq2") {
+    const coded = s => RQ2_FIELDS.every(f => s[f]);
+    card.classList.toggle("done", coded(skill));
+    document.getElementById("progress").textContent = `${skills.filter(coded).length} / ${skills.length} coded`;
+    return;
+  }
+  // RQ3 tab: green when all three fields are filled, and count the coded skills
+  if (SET === "rq3") {
+    const coded = s => RQ3_FIELDS.every(f => s[f]);
+    card.classList.toggle("done", coded(skill));
+    document.getElementById("progress").textContent = `${skills.filter(coded).length} / ${skills.length} coded`;
+    return;
+  }
+  // Validation tab: green for yes, red for no, and count the answers
+  if (SET === "validation") {
+    card.classList.toggle("done", !!skill.relevant);
+    card.classList.toggle("excluded", skill.relevant === "no");
+    const yes = skills.filter(s => s.relevant === "yes").length, no = skills.filter(s => s.relevant === "no").length;
+    document.getElementById("progress").textContent = `${yes + no} / ${skills.length} checked · ${yes} yes · ${no} no`;
+    return;
+  }
+  card.classList.toggle("done", !!skill.screening_criterion);
+  card.classList.toggle("excluded", skill.screening_decision === "exclude");
+  const done = skills.filter(s => s.screening_criterion).length;
+  const inc = skills.filter(s => s.screening_decision === "include").length;
+  document.getElementById("progress").textContent = `${done} / ${skills.length} screened · ${inc} included · ${done - inc} excluded`;
+}
+function applyFilter() {
+  document.querySelectorAll(".card").forEach(card => {
+    const s = skills[card.dataset.i];
+    const show = filter === "all" || (filter === "todo" && !s.screening_criterion) || s.screening_decision === filter;
+    card.classList.toggle("hidden", !show);
+  });
+}
+
+// Step 5: build one card: skill details, the rendered SKILL.md, and the screening panel
+function buildCard(skill, i, firstWithSameText) {
+  const card = document.createElement("section");
+  card.className = "card"; card.dataset.i = i; card.id = "skill-" + skill.order;
+  const flags = [skill.has_scripts === "1.0" || skill.has_scripts === "1" ? "has scripts" : "", skill.has_references === "1.0" || skill.has_references === "1" ? "has references" : ""].filter(Boolean);
+  const copyOf = skill.name ? firstWithSameText[skill.name + "|" + skill.description] : skill.order;
+  card.innerHTML = `
+    <div class="meta">
+      <span class="order">#${skill.order}</span>
+      ${(SET === "sample" || SET === "rq3sup") && skill.pilot === "True" ? '<span class="badge pilot">pilot</span>' : ""}
+      <a href="${escapeHtml(skill.link)}" target="_blank" rel="noopener"><b>${escapeHtml(skill.repo_full_name)}</b> / ${escapeHtml(skill.path)}</a>
+      <span>★ ${Math.round(Number(skill.stars)).toLocaleString()}</span>
+      <span class="badge">${escapeHtml(skill.agent)}</span>
+      <span class="badge">found by: ${escapeHtml(skill.identified_by)}</span>
+      ${flags.map(f => `<span class="badge">${f}</span>`).join("")}
+      ${copyOf !== skill.order ? `<span class="badge warn">same name and description as #${copyOf} (check E6)</span>` : ""}
+    </div>
+    <article class="markdown-body"><p><i>Scroll to load…</i></p></article>
+    <div class="panel">
+      <div class="row"><b>Decision</b><button type="button" class="clear">Clear decision</button></div>
+      <div class="decision">
+        <button type="button" class="btn-include" data-decision="include">✓ Include</button>
+        <button type="button" class="btn-exclude" data-decision="exclude">✗ Exclude</button>
+      </div>
+      <div class="include-options hidden"><i>Task assigned (I1), tick all that apply:</i>
+        ${TASKS.map(t => `<label class="option"><input type="checkbox" value="${t}"> ${t}</label>`).join("")}
+      </div>
+      <div class="exclude-options hidden"><i>Reason:</i>
+        ${Object.entries(EXCLUDE).map(([code, text]) => `
+          <label class="option"><input type="radio" name="e${skill.order}" value="${code}"> <span><b>${code}</b> ${text}</span></label>`).join("")}
+      </div>
+      <b>Rationale (automatic)</b>
+      <div class="rationale-text">—</div>
+      <div class="row"><b>Quote</b><button type="button" class="use-selection">Use selected text</button></div>
+      <textarea class="quote" placeholder="Exact GitHub Actions instruction (required for an include)"></textarea>
+      <b>Notes (optional)</b>
+      <textarea class="notes" placeholder="Anything worth remembering about this skill"></textarea>
+      <span class="status"></span>
+    </div>`;
+
+  // Show the options of the chosen decision, and recompute and display the rationale
+  const ticked = () => [...card.querySelectorAll(".include-options input:checked")].map(c => c.value);
+  const refresh = () => {
+    card.querySelector(".include-options").classList.toggle("hidden", skill.screening_decision !== "include");
+    card.querySelector(".exclude-options").classList.toggle("hidden", skill.screening_decision !== "exclude");
+    card.querySelectorAll("[data-decision]").forEach(b => b.classList.toggle("active", b.dataset.decision === skill.screening_decision));
+    skill.screening_rationale = rationale(skill, ticked());
+    card.querySelector(".rationale-text").textContent = skill.screening_rationale || "—";
+  };
+
+  // Fill the saved values: ticked tasks are read back from the saved rationale
+  TASKS.forEach(t => { if ((skill.screening_rationale || "").includes(t)) card.querySelector(`.include-options input[value="${t}"]`).checked = true; });
+  const radio = card.querySelector(`.exclude-options input[value="${skill.screening_criterion}"]`);
+  if (radio) radio.checked = true;
+  card.querySelector(".quote").value = skill.screening_quote || "";
+  card.querySelector(".notes").value = skill.screening_notes || "";
+  const savedRationale = skill.screening_rationale || "";
+  refresh();
+  if (skill.screening_decision && skill.screening_rationale !== savedRationale) save(skill, card);  // fill a missing rationale
+
+  // Include / Exclude buttons: an include is criterion I1; an exclude waits for its reason (E1-E6)
+  card.querySelectorAll("[data-decision]").forEach(b => b.addEventListener("click", () => {
+    skill.screening_decision = b.dataset.decision;
+    skill.screening_criterion = b.dataset.decision === "include" ? "I1" : (card.querySelector(".exclude-options input:checked")?.value || "");
+    refresh(); save(skill, card);
+  }));
+  card.querySelectorAll(".include-options input").forEach(c => c.addEventListener("change", () => { refresh(); save(skill, card); }));
+  card.querySelectorAll(".exclude-options input").forEach(r => r.addEventListener("change", () => {
+    skill.screening_criterion = r.value; refresh(); save(skill, card);
+  }));
+  card.querySelector(".clear").addEventListener("click", () => {
+    card.querySelectorAll(".panel input").forEach(i => (i.checked = false));
+    skill.screening_criterion = ""; skill.screening_decision = "";
+    refresh(); save(skill, card);
+  });
+  // Text fields save shortly after typing stops
+  let timer;
+  for (const [cls, field] of [["quote", "screening_quote"], ["notes", "screening_notes"]]) {
+    card.querySelector("." + cls).addEventListener("input", e => {
+      skill[field] = e.target.value;
+      clearTimeout(timer); timer = setTimeout(() => save(skill, card), 600);
+    });
+  }
+  // Copy the text selected in the rendered skill into the quote
+  card.querySelector(".use-selection").addEventListener("click", () => {
+    const text = window.getSelection().toString().trim();
+    if (!text) return;
+    card.querySelector(".quote").value = skill.screening_quote = text;
+    save(skill, card);
+  });
+  update(card, skill);
+  return card;
+}
+
+// Step 5b: build one validation card: file details, the rendered SKILL.md, and a yes / no answer saved to the "relevant" column
+function buildValidationCard(skill, i) {
+  const card = document.createElement("section");
+  card.className = "card"; card.dataset.i = i; card.id = "skill-" + (i + 1);
+  const link = `https://github.com/${skill.repo_full_name}/blob/HEAD/${skill.path}`;
+  card.innerHTML = `
+    <div class="meta">
+      <span class="order">#${i + 1}</span>
+      <a href="${escapeHtml(link)}" target="_blank" rel="noopener"><b>${escapeHtml(skill.repo_full_name)}</b> / ${escapeHtml(skill.path)}</a>
+      <span class="badge">group: ${escapeHtml(skill.search_group)}</span>
+      <span class="badge">found by: ${escapeHtml(skill.identified_by)}</span>
+    </div>
+    <article class="markdown-body"><p><i>Scroll to load…</i></p></article>
+    <div class="panel">
+      <b>Search terms (field: pattern)</b>
+      ${skill.terms.map(t => `<div class="term ${t.found.length ? "hit" : ""}"><i>${escapeHtml(t.field)}</i>: <code>${escapeHtml(t.query)}</code><br>
+        ${t.found.length ? "found: " + t.found.map(f => `<code>${escapeHtml(f)}</code>`).join(", ") : "not found"}</div>`).join("")}
+      <b>Relevant to GitHub Actions CI/CD?</b>
+      ${["yes", "no"].map(v => `<label class="option"><input type="radio" name="r${i}" value="${v}" ${skill.relevant === v ? "checked" : ""}> ${v === "yes" ? "Yes" : "No"}</label>`).join("")}
+      <b>Notes (optional)</b>
+      <textarea class="notes" placeholder="Anything worth remembering about this file">${escapeHtml(skill.notes || "")}</textarea>
+      <span class="status"></span>
+    </div>`;
+  // Save the answer as soon as a radio button is chosen
+  card.querySelectorAll("input").forEach(r => r.addEventListener("change", () => { skill.relevant = r.value; save(skill, card); }));
+  // Save the note shortly after typing stops
+  let timer;
+  card.querySelector(".notes").addEventListener("input", e => {
+    skill.notes = e.target.value;
+    clearTimeout(timer); timer = setTimeout(() => save(skill, card), 600);
+  });
+  update(card, skill);
+  return card;
+}
+
+// Step 5c: build one taxonomy or RQ2 card: the rendered SKILL.md and one text box saved to the given column ("labels" or "notes")
+function buildTaxonomyCard(skill, i, field, title) {
+  const card = document.createElement("section");
+  card.className = "card"; card.dataset.i = i; card.id = "skill-" + skill.order;
+  card.innerHTML = `
+    <div class="meta">
+      <span class="order">#${skill.order}</span>
+      <a href="${escapeHtml(skill.link)}" target="_blank" rel="noopener"><b>${escapeHtml(skill.repo_full_name)}</b> / ${escapeHtml(skill.path)}</a>
+    </div>
+    <article class="markdown-body"><p><i>Scroll to load…</i></p></article>
+    <div class="panel">
+      <b>${title}</b>
+      <textarea class="labels" style="min-height:160px">${escapeHtml(skill[field] || "")}</textarea>
+      <span class="status"></span>
+    </div>`;
+  // Save the text shortly after typing stops
+  let timer;
+  card.querySelector(".labels").addEventListener("input", e => {
+    skill[field] = e.target.value;
+    clearTimeout(timer); timer = setTimeout(() => save(skill, card), 600);
+  });
+  update(card, skill);
+  return card;
+}
+
+// Step 5d: build one RQ2 card: the rendered SKILL.md, the four RQ2 fields, and the Zheng et al. categories to look up
+function buildRq2Card(skill, i) {
+  const card = document.createElement("section");
+  card.className = "card"; card.dataset.i = i; card.id = "skill-" + skill.order;
+  // A text box as tall as its text: each line takes one row per ~45 characters (the panel width), at least one row
+  const rows = text => (text || "").split("\n").reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 45)), 0);
+  const box = (f, title = f) => `<b>${title}</b><textarea data-field="${f}" rows="${rows(skill[f])}" style="min-height:0; resize:vertical">${escapeHtml(skill[f] || "")}</textarea>`;
+  const zheng = "relation_to_zheng_failure_category";
+  // The Zheng options: every P/W category, or none
+  const options = ["", ...ZHENG.flatMap(([, items]) => items), "none"];
+  card.innerHTML = `
+    <div class="meta">
+      <span class="order">#${skill.order}</span>
+      <a href="${escapeHtml(skill.link)}" target="_blank" rel="noopener"><b>${escapeHtml(skill.repo_full_name)}</b> / ${escapeHtml(skill.path)}</a>
+    </div>
+    <article class="markdown-body"><p><i>Scroll to load…</i></p></article>
+    <div class="panel">
+      <!-- The RQ1 labels, in a gray frame -->
+      <div style="background:#eaeef2; border-radius:6px; padding:8px; display:flex; flex-direction:column; gap:6px;">
+        ${box("labels", "original label")}
+        ${box("refined_label", "refined label")}
+        ${box("taxonomy", "main label (taxonomy)")}
+        ${box("screening_quote", "excerpt")}
+      </div>
+      ${box("evidence")}
+      ${box("how_to_use_the_evidence")}
+      ${box("delegated_files", "delegated files")}
+      <b>instruction level</b>
+      <div>
+        ${["detailed", "generic"].map(v => `<label class="option"><input type="radio" name="level${i}" data-field="instruction_level" value="${v}" ${skill.instruction_level === v ? "checked" : ""}> ${v}</label>`).join("")}
+      </div>
+      <b>${zheng}</b>
+      <select data-field="${zheng}">
+        ${options.map(v => `<option value="${v}" ${skill[zheng] === v ? "selected" : ""}>${v || "—"}</option>`).join("")}
+      </select>
+      <details><summary>Zheng et al. categories</summary>
+        ${ZHENG.map(([group, items]) => `<p><b>${group}</b><br>${items.join("<br>")}</p>`).join("")}
+      </details>
+      <span class="status"></span>
+    </div>`;
+  // Save a field shortly after typing stops (or at once for the dropdown)
+  let timer;
+  card.querySelectorAll("[data-field]").forEach(el => el.addEventListener("input", e => {
+    skill[e.target.dataset.field] = e.target.value;
+    // Grow or shrink a text box to fit its text while typing
+    if (e.target.tagName === "TEXTAREA") { e.target.style.height = "auto"; e.target.style.height = e.target.scrollHeight + "px"; }
+    clearTimeout(timer); timer = setTimeout(() => save(skill, card), 600);
+  }));
+  update(card, skill);
+  return card;
+}
+
+// Step 5e: build one RQ3 card: the rendered SKILL.md, the RQ1 labels, and the three RQ3 fields
+function buildRq3Card(skill, i) {
+  const card = document.createElement("section");
+  card.className = "card"; card.dataset.i = i; card.id = "skill-" + skill.order;
+  // A text box as tall as its text: each line takes one row per ~45 characters (the panel width), at least one row
+  const rows = text => (text || "").split("\n").reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 45)), 0);
+  const box = (f, title = f) => `<b>${title}</b><textarea data-field="${f}" rows="${rows(skill[f])}" style="min-height:0; resize:vertical">${escapeHtml(skill[f] || "")}</textarea>`;
+  card.innerHTML = `
+    <div class="meta">
+      <span class="order">#${skill.order}</span>
+      <a href="${escapeHtml(skill.link)}" target="_blank" rel="noopener"><b>${escapeHtml(skill.repo_full_name)}</b> / ${escapeHtml(skill.path)}</a>
+    </div>
+    <article class="markdown-body"><p><i>Scroll to load…</i></p></article>
+    <div class="panel">
+      <!-- The RQ1 labels, in a gray frame -->
+      <div style="background:#eaeef2; border-radius:6px; padding:8px; display:flex; flex-direction:column; gap:6px;">
+        ${box("labels", "original label")}
+        ${box("refined_label", "refined label")}
+        ${box("taxonomy", "main label (taxonomy)")}
+        ${box("screening_quote", "excerpt")}
+      </div>
+      ${box("workflow_change")}
+      ${box("verification")}
+      ${box("success_criterion")}
+      <span class="status"></span>
+    </div>`;
+  // Save a field shortly after typing stops
+  let timer;
+  card.querySelectorAll("[data-field]").forEach(el => el.addEventListener("input", e => {
+    skill[e.target.dataset.field] = e.target.value;
+    // Grow or shrink a text box to fit its text while typing
+    e.target.style.height = "auto"; e.target.style.height = e.target.scrollHeight + "px";
+    clearTimeout(timer); timer = setTimeout(() => save(skill, card), 600);
+  }));
+  update(card, skill);
+  return card;
+}
+
+// Step 6: load the open tab's skills, build the list, and render each SKILL.md when it scrolls into view
+(async () => {
+  document.querySelector(`.tabs a[data-set="${SET}"]`).classList.add("active");
+  ({ skills, file: FILE } = await (await fetch(`/api/skills?set=${SET}`)).json());
+  document.title = `Skill screening: ${FILE}`;
+  const firstWithSameText = {};
+  skills.forEach(s => { firstWithSameText[s.name + "|" + s.description] ??= s.order; });
+  const list = document.getElementById("list");
+  const observer = new IntersectionObserver(entries => entries.forEach(e => {
+    if (!e.isIntersecting) return;
+    const s = skills[e.target.dataset.i];
+    e.target.querySelector(".markdown-body").replaceChildren(...renderMarkdown(s.content || "*No text found in the dataset.*", s).childNodes);
+    observer.unobserve(e.target);
+  }), { rootMargin: "1500px" });
+  skills.forEach((s, i) => {
+    const card = SET === "taxonomy" ? buildTaxonomyCard(s, i, "labels", "Labels") :
+                 SET === "rq2" ? buildRq2Card(s, i) : SET === "rq3" ? buildRq3Card(s, i) : SET === "validation" ? buildValidationCard(s, i) : buildCard(s, i, firstWithSameText);
+    list.appendChild(card); observer.observe(card);
+  });
+  // The screening filters (included / excluded) apply only to the screening tabs (main sample and RQ3 supplement)
+  document.querySelector(".filters").classList.toggle("hidden", SET !== "sample" && SET !== "rq3sup");
+  // Show the RQ2 question only on the RQ2 tab
+  document.getElementById("rq2-question").classList.toggle("hidden", SET !== "rq2");
+  // Show the RQ3 question only on the RQ3 tab
+  document.getElementById("rq3-question").classList.toggle("hidden", SET !== "rq3");
+
+  document.querySelectorAll("[data-filter]").forEach(b => b.addEventListener("click", () => {
+    document.querySelectorAll("[data-filter]").forEach(x => x.classList.remove("active"));
+    b.classList.add("active"); filter = b.dataset.filter; applyFilter();
+  }));
+  document.getElementById("goto").addEventListener("change", e => document.getElementById("skill-" + e.target.value)?.scrollIntoView());
+})();
+</script>
+</body>
+</html>

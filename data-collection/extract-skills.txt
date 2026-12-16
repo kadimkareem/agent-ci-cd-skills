@@ -1,0 +1,14 @@
+1- Search for GitHub Actions terminology inside 
+- filename
+- description
+- body
+- workflow paths (e.g., .github/workflows/)
+- commands (e.g., gh run view --log-failed)
+2- Include a skill
+ when you can quote an instruction that assigns the agent a concrete GitHub Actions task
+related to building, testing, packaging, releasing, or deploying software.
+3- A skill that directs the agent to inspect a failed test job qualifies.
+4- Exclude incidental mentions, generic advice such as “ensure CI passes,”
+ and workflows used solely for activities such as issue labeling.
+5- For multi-platform skills, analyze only the passages that meet the inclusion criteria
+6- Document your queries and screening decisions.
